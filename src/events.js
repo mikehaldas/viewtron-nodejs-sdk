@@ -113,6 +113,52 @@ function getAttr(val, name) {
   return String(attr).trim();
 }
 
+// Element text when present; otherwise the count attribute.
+// Camera-direct plateColor is a numeric code in count, with no mapping documented.
+function getTextOrCount(val) {
+  const text = getText(val);
+  if (text) return text;
+  return getAttr(val, 'count');
+}
+
+// Direct camera posts carry the name in deviceName. deviceNo. is a device
+// number on some posts, so it is only a fallback when deviceName is absent.
+function ipcCameraName(config) {
+  return getText(config.deviceName) || getText(config['deviceNo.']);
+}
+
+function applyNvrDeviceFields(event, deviceInfo) {
+  const name = getText(deviceInfo.deviceName);
+  const ip = getText(deviceInfo.ip);
+  // cameraName / cameraIp stay populated from deviceInfo for compatibility.
+  // On an NVR post those values are the NVR, not the source camera.
+  event.cameraName = name;
+  event.cameraIp = ip;
+  event.cameraMac = getText(deviceInfo.mac);
+  event.channelId = getText(deviceInfo.channelId);
+  event.nvrName = name;
+  event.nvrIp = ip;
+}
+
+function ipcPlateItem(config) {
+  if (!config || !config.listInfo) return null;
+  const items = asArray(config.listInfo.item);
+  let plateItem = null;
+  for (const item of items) {
+    if (item && getText(item.plateNumber)) plateItem = item;
+  }
+  return plateItem;
+}
+
+// VEHICE / VEHICLE posts that only carry rule or zone config are not plate reads.
+function isVehiceRuleOnly(config) {
+  if (!config || (!config.vehiceRule && !config.vehicleRule)) return false;
+  const alarmType = getText(config.smartType) || (typeof config.smartType === 'string' ? config.smartType.trim() : '');
+  const canonical = resolveCategoryKey(IPC_CATEGORIES, alarmType);
+  if (!canonical || IPC_CATEGORIES[canonical] !== 'lpr') return false;
+  return !ipcPlateItem(config);
+}
+
 // currentTime is seconds, milliseconds, or microseconds. The magnitude picks the unit.
 function eventTimeFromRaw(raw) {
   const text = String(raw || '').trim();
@@ -202,6 +248,10 @@ class ViewtronEvent {
     this.cameraIp = '';
     this.cameraMac = '';
     this.channelId = '';
+    // NVR identity. Empty on a direct camera post. On an NVR post these match
+    // cameraName / cameraIp, which stay populated for compatibility.
+    this.nvrName = '';
+    this.nvrIp = '';
 
     // Timing
     this.timestamp = '';         // raw currentTime text
@@ -281,26 +331,24 @@ function parseIPC(config, xml) {
   event.eventType = alarmType;
   event.eventDescription = ALARM_DESCRIPTIONS[alarmType] || ALARM_DESCRIPTIONS[canonical] || alarmType;
   setTimestamp(event, config.currentTime);
-  event.cameraName = getText(config['deviceNo.']) || getText(config.deviceName);
+  event.cameraName = ipcCameraName(config);
   event.cameraMac = getText(config.mac);
   event.channelId = getText(config.channelId);
   event.xml = xml;
   applyConfigMeta(event, config);
 
-  // LPR — plate number, list, direction, confidence, and car attributes.
+  // LPR — plate number, list, direction, confidence, color, target id, and car attributes.
   // The overview item often has an empty plateNumber; use the item that has text.
-  if (event.category === 'lpr' && config.listInfo) {
-    const items = asArray(config.listInfo.item);
-    let plateItem = null;
-    for (const item of items) {
-      if (item && getText(item.plateNumber)) plateItem = item;
-    }
+  if (event.category === 'lpr') {
+    const plateItem = ipcPlateItem(config);
     if (plateItem) {
       event.plateNumber = getText(plateItem.plateNumber);
       event.plateGroup = getText(plateItem.vehicleListType);
       applyPlateList(event);
       event.direction = parseDirection(plateItem.vehicleDirect);
       event.confidence = parseConfidence(plateItem.PlateConfidence);
+      event.plateColor = getTextOrCount(plateItem.plateColor);
+      event.targetId = getText(plateItem.vehiceId) || getText(plateItem.targetId);
       applyVehicleFields(event, plateItem.carAttr);
     }
   }
@@ -396,14 +444,11 @@ function parseNVR(config, xml) {
   setTimestamp(event, config.currentTime);
 
   const deviceInfo = config.deviceInfo || {};
-  event.cameraName = getText(deviceInfo.deviceName);
-  event.cameraIp = getText(deviceInfo.ip);
-  event.cameraMac = getText(deviceInfo.mac);
-  event.channelId = getText(deviceInfo.channelId);
+  applyNvrDeviceFields(event, deviceInfo);
   event.xml = xml;
   applyConfigMeta(event, config);
 
-  // LPR — plate, vehicle attributes, plate group
+  // LPR — plate, vehicle attributes, plate group, target id
   if (event.category === 'lpr' && config.licensePlateListInfo) {
     const items = asArray(config.licensePlateListInfo.item);
     const plate = items[0];
@@ -411,6 +456,7 @@ function parseNVR(config, xml) {
       const attr = plate.licensePlateAttribute || {};
       event.plateNumber = getText(attr.licensePlateNumber);
       event.plateColor = getText(attr.color);
+      event.targetId = getText(plate.targetId);
 
       applyVehicleFields(event, plate.carAttribute);
 
@@ -506,10 +552,7 @@ function parseTraject(xml) {
   applyConfigMeta(event, config);
 
   const deviceInfo = config.deviceInfo || {};
-  event.cameraName = getText(deviceInfo.deviceName);
-  event.cameraIp = getText(deviceInfo.ip);
-  event.cameraMac = getText(deviceInfo.mac);
-  event.channelId = getText(deviceInfo.channelId);
+  applyNvrDeviceFields(event, deviceInfo);
   setTimestamp(event, config.currentTime);
 
   // Determine source
@@ -583,6 +626,9 @@ function inspectPost(postBody) {
   // v1 keepalive has a config element and no smartType.
   if (!config.smartType) return { event: null, reason: null };
 
+  // Rule/zone config posts use smartType VEHICE and carry no plate read.
+  if (isVehiceRuleOnly(config)) return { event: null, reason: null };
+
   const event = parseIPC(config, postBody);
   return { event, reason: event ? null : 'unknown-smartType' };
 }
@@ -611,6 +657,7 @@ function inspectV2(config, postBody) {
   // No messageType, but the smartType belongs to the v1 table. Exact "vehicle"
   // is the v2 name, so it is not sent down the v1 path.
   if (!msgType && ipcKey && nvrKey !== 'vehicle') {
+    if (isVehiceRuleOnly(config)) return { event: null, reason: null };
     const event = parseIPC(config, postBody);
     return { event, reason: event ? null : 'unknown-smartType' };
   }
@@ -629,14 +676,22 @@ function inspectV2(config, postBody) {
  * Parse an HTTP POST body from a Viewtron camera or NVR.
  *
  * Returns a ViewtronEvent for recognized events, or null for keepalives,
- * alarm status messages, and unrecognized payloads. Parsed events include
- * `configVersion` (the config version attribute) and `format` (`v1` or `v2`).
+ * alarm status messages, VEHICE rule/zone config posts, and unrecognized
+ * payloads. Parsed events include `configVersion` (the config version
+ * attribute) and `format` (`v1` or `v2`).
  *
  * A config version of 2.x selects the v2 envelope. A 2.x post with no
  * `messageType` and a v1 `smartType` is parsed with the v1 layout instead.
  * Within each layout, `smartType` matching is case-insensitive.
  * `eventTime` is the camera time. `currentTime` is read as seconds,
  * milliseconds, or microseconds based on its magnitude.
+ *
+ * On an NVR post, `cameraName` and `cameraIp` are the NVR values from
+ * `deviceInfo`. `nvrName` and `nvrIp` carry the same values under names
+ * that identify the recorder. NVR plate posts may omit `channelId`, so
+ * they do not always identify the source camera channel.
+ * Camera-direct `plateColor` is the raw numeric code from the post.
+ * Camera-direct `vehiceId` is exposed as `targetId`.
  *
  * @param {string} postBody - Raw XML string from camera HTTP POST
  * @returns {ViewtronEvent|null}

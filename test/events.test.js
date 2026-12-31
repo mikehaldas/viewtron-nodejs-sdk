@@ -26,6 +26,22 @@ describe('IPC v1.x', () => {
       assert.strictEqual(event.plateList, 'whiteList');
     });
 
+    it('should parse camera-direct plate color, vehiceId, and deviceName', () => {
+      const event = ViewtronEvent(fixture('ipc-v1x/lpr-camera-direct.xml'));
+      assert.ok(event);
+      assert.strictEqual(event.source, 'IPC');
+      assert.strictEqual(event.category, 'lpr');
+      assert.strictEqual(event.eventType, 'VEHICE');
+      assert.strictEqual(event.plateNumber, 'IB36NL');
+      assert.strictEqual(event.plateColor, '3');
+      assert.strictEqual(event.targetId, '1');
+      assert.strictEqual(event.cameraName, 'LPR Camera');
+      assert.strictEqual(event.nvrName, '');
+      assert.strictEqual(event.nvrIp, '');
+      assert.strictEqual(event.direction, 'approach');
+      assert.strictEqual(event.confidence, 99);
+    });
+
     it('should have timestamp', () => {
       const event = ViewtronEvent(fixture('ipc-v1x/lpr.xml'));
       assert.ok(event.timestamp);
@@ -115,6 +131,7 @@ describe('NVR v2.0', () => {
       assert.strictEqual(event.eventType, 'vehicle');
       assert.strictEqual(event.plateNumber, 'JP116D');
       assert.strictEqual(event.plateColor, 'white');
+      assert.strictEqual(event.targetId, '104');
     });
 
     it('should parse vehicle attributes', () => {
@@ -132,6 +149,24 @@ describe('NVR v2.0', () => {
       assert.strictEqual(event.cameraIp, '192.168.0.60');
       assert.strictEqual(event.cameraMac, '58:5B:69:40:F4:0D');
       assert.strictEqual(event.channelId, '2');
+      assert.strictEqual(event.nvrName, event.cameraName);
+      assert.strictEqual(event.nvrIp, event.cameraIp);
+    });
+
+    it('should parse an NVR-forwarded plate post without a channel id', () => {
+      const event = ViewtronEvent(fixture('nvr-v2/vehicle-lpr-1.4.14.xml'));
+      assert.ok(event);
+      assert.strictEqual(event.source, 'NVR');
+      assert.strictEqual(event.category, 'lpr');
+      assert.strictEqual(event.eventType, 'vehicle');
+      assert.strictEqual(event.plateNumber, 'IB36NL');
+      assert.strictEqual(event.plateColor, 'white');
+      assert.strictEqual(event.targetId, '5');
+      assert.strictEqual(event.cameraName, 'Demo NVR');
+      assert.strictEqual(event.cameraIp, '192.0.2.10');
+      assert.strictEqual(event.nvrName, 'Demo NVR');
+      assert.strictEqual(event.nvrIp, '192.0.2.10');
+      assert.strictEqual(event.channelId, '');
     });
   });
 
@@ -161,6 +196,8 @@ describe('NVR v2.0', () => {
       assert.strictEqual(event.targetId, '716');
       assert.strictEqual(event.boundary, 'area');
       assert.strictEqual(event.targetType, 'person');
+      assert.strictEqual(event.nvrName, event.cameraName);
+      assert.strictEqual(event.nvrIp, event.cameraIp);
     });
   });
 
@@ -225,6 +262,11 @@ describe('Filtering', () => {
 
   it('should return null for NVR alarm status', () => {
     const event = ViewtronEvent(fixture('nvr-v2/alarm-status.xml'));
+    assert.strictEqual(event, null);
+  });
+
+  it('should return null for a VEHICE rule/zone config post', () => {
+    const event = ViewtronEvent(fixture('ipc-v1x/lpr-vehice-rule.xml'));
     assert.strictEqual(event, null);
   });
 
@@ -838,6 +880,10 @@ describe('Direct camera plate posts', () => {
     assert.strictEqual(event.cameraName, 'LPR-TEST');
     assert.strictEqual(event.cameraMac, '00:00:00:00:00:00');
     assert.strictEqual(event.channelId, '1');
+    assert.strictEqual(event.plateColor, '3');
+    assert.strictEqual(event.targetId, '10');
+    assert.strictEqual(event.nvrName, '');
+    assert.strictEqual(event.nvrIp, '');
     assert.strictEqual(event.timestamp, '1791471201542438');
     assert.strictEqual(event.eventTime.toISOString(), '2026-10-08T14:53:21.542Z');
     assert.strictEqual(event.hasImages, true);
@@ -917,5 +963,90 @@ describe('Direct camera plate posts', () => {
     assert.strictEqual(event.direction, null);
     assert.strictEqual(event.confidence, null);
     assert.ok(event.eventTime instanceof Date);
+    assert.strictEqual(event.targetId, '104');
+    assert.strictEqual(event.nvrName, event.cameraName);
+    assert.strictEqual(event.nvrIp, event.cameraIp);
+  });
+});
+
+describe('NVR and LPR parsing gaps', () => {
+  const { ViewtronServer } = require('../src');
+  const { inspectPost } = require('../src/events');
+
+  it('prefers deviceName over deviceNo. on a camera-direct post', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <config version="1.7" xmlns="http://www.ipc.com/ver10">
+        <smartType>PEA</smartType>
+        <deviceNo.>1</deviceNo.>
+        <deviceName>Front Gate</deviceName>
+        <currentTime>1563528106584193</currentTime>
+        <perimeter>
+          <perInfo>
+            <item>
+              <eventId>220</eventId>
+              <targetId>20</targetId>
+              <status>SMART_START</status>
+            </item>
+          </perInfo>
+        </perimeter>
+      </config>`;
+    const event = ViewtronEvent(xml);
+    assert.ok(event);
+    assert.strictEqual(event.cameraName, 'Front Gate');
+  });
+
+  it('falls back to deviceNo. when deviceName is absent', () => {
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
+      <config version="1.7" xmlns="http://www.ipc.com/ver10">
+        <smartType>PEA</smartType>
+        <deviceNo.>1</deviceNo.>
+        <currentTime>1563528106584193</currentTime>
+      </config>`;
+    const event = ViewtronEvent(xml);
+    assert.ok(event);
+    assert.strictEqual(event.cameraName, '1');
+  });
+
+  it('still parses a VEHICE plate post that also includes vehiceRule', () => {
+    const xml = fixture('ipc-v1x/lpr-camera-direct.xml').replace(
+      '</config>',
+      '<vehiceRule><switch>true</switch></vehiceRule></config>'
+    );
+    const event = ViewtronEvent(xml);
+    assert.ok(event);
+    assert.strictEqual(event.category, 'lpr');
+    assert.strictEqual(event.plateNumber, 'IB36NL');
+  });
+
+  it('does not emit event, raw, or unparsed for a VEHICE rule post', async () => {
+    const xml = fixture('ipc-v1x/lpr-vehice-rule.xml');
+    assert.strictEqual(ViewtronEvent(xml), null);
+    assert.strictEqual(inspectPost(xml).reason, null);
+
+    const events = [];
+    const raw = [];
+    const unparsed = [];
+    const connections = [];
+    const server = new ViewtronServer({ port: 0 });
+    server.on('event', (event) => events.push(event));
+    server.on('raw', (body) => raw.push(body));
+    server.on('unparsed', (body, clientIp, reason) => unparsed.push({ body, clientIp, reason }));
+    server.on('connect', (clientIp) => connections.push(clientIp));
+    const { port } = await server.start();
+    try {
+      const response = await fetch(`http://127.0.0.1:${port}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/xml' },
+        body: xml,
+      });
+      assert.strictEqual(response.status, 200);
+      await new Promise((r) => setTimeout(r, 50));
+      assert.strictEqual(events.length, 0);
+      assert.strictEqual(raw.length, 0);
+      assert.strictEqual(unparsed.length, 0);
+      assert.strictEqual(connections.length, 1);
+    } finally {
+      await server.stop();
+    }
   });
 });

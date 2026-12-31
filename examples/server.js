@@ -108,7 +108,8 @@ server.on('event', (event, clientIP) => {
   }
 
   if (event.source === 'NVR') {
-    console.log(`  Camera: ${event.cameraName} (${event.cameraIp}) ch${event.channelId}`);
+    const channel = event.channelId ? ` ch${event.channelId}` : '';
+    console.log(`  NVR: ${event.nvrName} (${event.nvrIp})${channel}`);
   }
 });
 

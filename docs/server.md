@@ -8,7 +8,7 @@
 <li>HTTP/1.1 persistent connections (cameras use Connection: keep-alive)</li>
 <li>keepAliveTimeout of 60s (cameras heartbeat every 30s)</li>
 <li>XML success response on every request</li>
-<li>Keepalive, traject, and alarm status filtering</li>
+<li>Keepalive, traject, alarm status, and VEHICE rule/zone filtering</li>
 <li>Connected camera tracking</li>
 </ul>
 <p>Events:
@@ -19,8 +19,10 @@
   &#39;listening&#39; ({ port, ip })                 — Server started
   &#39;error&#39;     (err)                          — Server error</p>
 <p><code>unparsed</code> reasons: <code>unknown-smartType</code>, <code>no-messageType</code>, <code>parse-error</code>,
-<code>alarmStatus</code>. Keepalives, traject, and non-XML bodies do not emit it.
-<code>raw</code> is unchanged: alarm status, traject, and keepalives still skip it.</p>
+<code>alarmStatus</code>. Keepalives, traject, VEHICE rule/zone config posts, and
+non-XML bodies do not emit it.
+<code>raw</code> is unchanged: alarm status, traject, keepalives, and VEHICE
+rule/zone config posts still skip it.</p>
 </dd>
 </dl>
 
@@ -41,7 +43,7 @@ Handles all camera-specific requirements:
 - HTTP/1.1 persistent connections (cameras use Connection: keep-alive)
 - keepAliveTimeout of 60s (cameras heartbeat every 30s)
 - XML success response on every request
-- Keepalive, traject, and alarm status filtering
+- Keepalive, traject, alarm status, and VEHICE rule/zone filtering
 - Connected camera tracking
 
 Events:
@@ -53,8 +55,10 @@ Events:
   'error'     (err)                          — Server error
 
 `unparsed` reasons: `unknown-smartType`, `no-messageType`, `parse-error`,
-`alarmStatus`. Keepalives, traject, and non-XML bodies do not emit it.
-`raw` is unchanged: alarm status, traject, and keepalives still skip it.
+`alarmStatus`. Keepalives, traject, VEHICE rule/zone config posts, and
+non-XML bodies do not emit it.
+`raw` is unchanged: alarm status, traject, keepalives, and VEHICE
+rule/zone config posts still skip it.
 
 **Kind**: global class  
 

@@ -89,10 +89,12 @@ Every event has these common fields:
 | `category` | string | `'lpr'`, `'face'`, `'intrusion'`, `'counting'`, `'metadata'`, `'traject'` |
 | `eventType` | string | Raw alarm type code (e.g., `'VEHICE'`, `'vehicle'`, `'PEA'`) |
 | `eventDescription` | string | Human-readable description |
-| `cameraName` | string | Device name |
-| `cameraIp` | string | Camera IP address |
+| `cameraName` | string | Device name. Camera-direct posts prefer `deviceName`, then `deviceNo.`. On NVR posts this is the NVR name from `deviceInfo`. |
+| `cameraIp` | string | Camera IP address. On NVR posts this is the NVR IP from `deviceInfo`. |
 | `cameraMac` | string | Camera MAC address |
-| `channelId` | string | Channel id when the post includes one |
+| `channelId` | string | Channel id when the post includes one. NVR plate posts may omit it, so they do not always identify the source camera channel. |
+| `nvrName` | string | NVR name from `deviceInfo` on an NVR post. Empty on a direct camera post. |
+| `nvrIp` | string | NVR IP from `deviceInfo` on an NVR post. Empty on a direct camera post. |
 | `timestamp` | string | Raw `currentTime` text from the camera |
 | `eventTime` | Date\|null | Camera event time. Seconds, milliseconds, and microseconds are chosen by magnitude |
 | `xml` | string | Raw XML for debugging |
@@ -110,9 +112,10 @@ Every event has these common fields:
 | `vehicleBrand` | string | Vehicle brand |
 | `vehicleType` | string | Vehicle type |
 | `vehicleModel` | string | Vehicle model |
-| `plateColor` | string | Plate color (v2 envelope) |
+| `plateColor` | string | Plate color. NVR posts use a color name. Camera-direct posts use the raw numeric `plateColor` code; the code-to-color mapping is not documented. |
 | `carOwner` | string | Owner name from an NVR database |
 | `vehicle` | object\|null | `{ type, color, brand, model }` when car attributes are present |
+| `targetId` | string | Target identifier. NVR plate posts use `licensePlateListInfo/item/targetId`. Camera-direct plate posts use `vehiceId`. |
 
 Only approaching allow-list cars at 90% confidence or better:
 
@@ -140,7 +143,7 @@ That filter is the core of a [license plate recognition gate opener](https://vid
 | Field | Type | Description |
 |-------|------|-------------|
 | `eventId` | string | Event identifier |
-| `targetId` | string | Target identifier |
+| `targetId` | string | Target identifier. Also set on LPR events when the post includes one. |
 | `targetType` | string | `'person'`, `'car'`, `'motorcycle'` |
 | `status` | string | `'SMART_START'`, etc. (IPC only) |
 | `boundary` | string | `'area'`, `'tripwire'` (NVR only) |
@@ -162,7 +165,7 @@ That filter is the core of a [license plate recognition gate opener](https://vid
 Parse an XML POST body from a Viewtron camera or NVR.
 
 - **postBody** `string` — Raw XML from camera HTTP POST
-- **Returns** `ViewtronEvent | null` — Parsed event, or `null` for keepalives, alarm status, and unrecognized payloads. Parsed events include `configVersion` and `format`.
+- **Returns** `ViewtronEvent | null` — Parsed event, or `null` for keepalives, alarm status, VEHICE rule/zone config posts, and unrecognized payloads. Parsed events include `configVersion` and `format`.
 
 ### `new ViewtronServer(options)`
 
@@ -199,7 +202,7 @@ HTTP server that receives camera events.
 | `parse-error` | The XML could not be parsed |
 | `alarmStatus` | Alarm on/off notice with no detection payload |
 
-Keepalives, traject posts, and bodies that are not XML do not emit `unparsed`. An alarm-status post that has device info and no `smartType` counts as a connection and does not emit `raw`.
+Keepalives, traject posts, VEHICE rule/zone config posts, and bodies that are not XML do not emit `unparsed`. An alarm-status post that has device info and no `smartType` counts as a connection and does not emit `raw`. A `VEHICE` post that only contains `<vehiceRule>` is treated the same way as a keepalive: it is not an LPR event.
 
 **Methods:**
 
@@ -224,8 +227,8 @@ The SDK automatically detects and handles both formats. `source: 'NVR'` means th
 | Face attributes | No | Yes (age, sex, glasses, mask) |
 | Vehicle attributes | When the post includes `carAttr` | Yes (type, color, brand, model) |
 | Plate group | `whiteList` / `blackList` / `temporaryList` / `strangerList` | User-defined group name |
-| Channel ID | When the post includes it | Yes |
-| Device info | Name, MAC, and channel when present | Name, IP, MAC, channel |
+| Channel ID | When the post includes it | When the post includes it. NVR plate posts may omit `channelId`. |
+| Device info | `deviceName` when present | NVR name, IP, MAC, and channel in `deviceInfo`. `nvrName` / `nvrIp` identify the recorder. |
 
 ## Example Server
 

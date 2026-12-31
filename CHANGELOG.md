@@ -1,5 +1,21 @@
 # Changelog
 
+## Unreleased
+
+Parser fixes for NVR-forwarded plate posts and camera-direct LPR posts. Package version stays 1.1.1. This does not publish to npm.
+
+### Added
+
+- `nvrName` and `nvrIp` on parsed events. On an NVR post they are the recorder name and IP from `deviceInfo`. They are empty on a direct camera post.
+- Camera-direct LPR events now populate `plateColor` with the raw numeric code from the post, and `targetId` from `vehiceId`.
+
+### Fixed
+
+- NVR v2 plate posts now populate `targetId` from `licensePlateListInfo/item/targetId`.
+- `cameraName` and `cameraIp` on NVR posts still hold the NVR values from `deviceInfo`. `nvrName` and `nvrIp` name those values clearly. NVR plate posts may omit `channelId`, so they do not always identify the source camera channel.
+- Camera-direct posts prefer `deviceName` for `cameraName`. `deviceNo.` is used only when `deviceName` is absent.
+- `VEHICE` posts that only contain `<vehiceRule>` (rule/zone config, no plate) are ignored as non-events, like keepalives.
+
 ## 1.1.1 — 2026-10-08
 
 Documentation only. No code changes.
