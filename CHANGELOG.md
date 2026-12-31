@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 — 2026-12-31
 
-Parser fixes for NVR-forwarded plate posts and camera-direct LPR posts. Package version stays 1.1.1. This does not publish to npm.
+Parser fixes for NVR-forwarded plate posts and camera-direct LPR posts.
 
 ### Added
 
@@ -15,6 +15,8 @@ Parser fixes for NVR-forwarded plate posts and camera-direct LPR posts. Package 
 - `cameraName` and `cameraIp` on NVR posts still hold the NVR values from `deviceInfo`. `nvrName` and `nvrIp` name those values clearly. NVR plate posts may omit `channelId`, so they do not always identify the source camera channel.
 - Camera-direct posts prefer `deviceName` for `cameraName`. `deviceNo.` is used only when `deviceName` is absent.
 - `VEHICE` posts that only contain `<vehiceRule>` (rule/zone config, no plate) are ignored as non-events, like keepalives.
+
+Tested with the [Viewtron LPR-IP4 LPR camera](https://www.cctvcamerapros.com/LPR-Camera-p/lpr-ip4.htm). NVR HTTP POST setup: [Enable HTTP POST on Cameras and NVRs](https://videos.cctvcamerapros.com/developer/docs/getting-started/http-post-setup/). Field reference: [Node.js SDK guide](https://videos.cctvcamerapros.com/developer/docs/getting-started/nodejs-sdk/).
 
 ## 1.1.1 — 2026-10-08
 
