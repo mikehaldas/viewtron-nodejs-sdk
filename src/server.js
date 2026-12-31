@@ -25,7 +25,7 @@ const DEFAULT_MAX_BODY_SIZE = 5 * 1024 * 1024;
  * - HTTP/1.1 persistent connections (cameras use Connection: keep-alive)
  * - keepAliveTimeout of 60s (cameras heartbeat every 30s)
  * - XML success response on every request
- * - Keepalive, traject, and alarm status filtering
+ * - Keepalive, traject, alarm status, and VEHICE rule/zone filtering
  * - Connected camera tracking
  *
  * Events:
@@ -37,8 +37,10 @@ const DEFAULT_MAX_BODY_SIZE = 5 * 1024 * 1024;
  *   'error'     (err)                          — Server error
  *
  * `unparsed` reasons: `unknown-smartType`, `no-messageType`, `parse-error`,
- * `alarmStatus`. Keepalives, traject, and non-XML bodies do not emit it.
- * `raw` is unchanged: alarm status, traject, and keepalives still skip it.
+ * `alarmStatus`. Keepalives, traject, VEHICE rule/zone config posts, and
+ * non-XML bodies do not emit it.
+ * `raw` is unchanged: alarm status, traject, keepalives, and VEHICE
+ * rule/zone config posts still skip it.
  *
  * @example
  * const server = new ViewtronServer({ port: 5050 });
@@ -186,6 +188,19 @@ class ViewtronServer extends EventEmitter {
       if (body.includes('alarmStatusInfo')) {
         this.emit('unparsed', body, clientIP, 'alarmStatus');
         return;
+      }
+
+      // VEHICE posts that only carry rule/zone config are not plate reads.
+      // Treat them like keepalives: no raw, event, or unparsed.
+      if (body.includes('<vehiceRule') || body.includes('<vehicleRule')) {
+        const ruled = inspectPost(body);
+        if (!ruled.event && !ruled.reason) {
+          if (!this.connectedCameras.has(clientIP)) {
+            this.connectedCameras.set(clientIP, new Date());
+            this.emit('connect', clientIP);
+          }
+          return;
+        }
       }
 
       // Emit raw XML before parsing
